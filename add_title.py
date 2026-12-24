@@ -1,6 +1,7 @@
 """
 Uso:
     python add_title.py "nombre de la pelicula o serie"
+    python add_title.py "nombre 1970"      (el año al final filtra los resultados)
 
 Flujo:
     1. Busca en TMDB (peliculas y series juntas)
@@ -29,7 +30,33 @@ def api_get(path, params=None):
     return resp.json()
 
 
+def split_year(query):
+    """Si la busqueda termina en un año ("joe 1970" o "joe (1970)"), lo separa.
+    Devuelve (titulo, año) o (query, None). Un titulo que es solo un numero
+    ("1917") no se toca."""
+    parts = query.split()
+    if len(parts) > 1:
+        last = parts[-1].strip("()")
+        if last.isdigit() and len(last) == 4 and 1888 <= int(last) <= 2030:
+            return " ".join(parts[:-1]), int(last)
+    return query, None
+
+
 def search(query):
+    title, year = split_year(query)
+    if year:
+        # Con año, TMDB filtra por su cuenta (en todas sus paginas, no solo la primera)
+        movies = api_get("/search/movie", {"query": title, "include_adult": "false",
+                                           "primary_release_year": year}).get("results", [])
+        shows = api_get("/search/tv", {"query": title, "first_air_date_year": year}).get("results", [])
+        for r in movies:
+            r["media_type"] = "movie"
+        for r in shows:
+            r["media_type"] = "tv"
+        results = sorted(movies + shows, key=lambda r: -(r.get("popularity") or 0))
+        if results:
+            return results
+        print(f"  Sin resultados para {year}, busco sin filtrar por año...")
     data = api_get("/search/multi", {"query": query, "include_adult": "false"})
     results = [r for r in data.get("results", []) if r.get("media_type") in ("movie", "tv")]
     return results
